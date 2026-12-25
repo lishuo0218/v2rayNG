@@ -23,6 +23,10 @@ object UbteNodeManager {
         }
     }
 
+    fun ensureGeoAssets(context: Context) {
+        SettingsManager.initAssets(context, context.assets)
+    }
+
     fun saveDedicatedNode(node: UbteNodeDto): String {
         val profile = UbteLogic.buildDedicatedProfile(node)
         val guid = MmkvManager.encodeServerConfig(UbteConfig.DEDICATED_PROFILE_ID, profile)

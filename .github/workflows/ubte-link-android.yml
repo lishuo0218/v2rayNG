@@ -85,6 +85,27 @@ jobs:
           fileName: 'libv2ray.aar'
           out-file-path: V2rayNG/app/libs/
 
+      - name: Ensure geoip/geosite assets exist
+        run: |
+          AAR="V2rayNG/app/libs/libv2ray.aar"
+          ASSETS_DIR="V2rayNG/app/src/main/assets"
+          mkdir -p "$ASSETS_DIR"
+          ensure_dat() {
+            local name="$1"
+            local url="$2"
+            if [ -f "$ASSETS_DIR/$name" ]; then
+              echo "Found $name in $ASSETS_DIR"
+            elif unzip -l "$AAR" "assets/$name" 2>/dev/null | grep -q "assets/$name"; then
+              echo "Found $name inside libv2ray.aar"
+            else
+              echo "Downloading missing $name from $url"
+              curl -fsSL --retry 3 -o "$ASSETS_DIR/$name" "$url"
+            fi
+          }
+          ensure_dat "geoip-only-cn-private.dat" "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/geoip-only-cn-private.dat"
+          ensure_dat "geoip.dat" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+          ensure_dat "geosite.dat" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
@@ -158,6 +179,9 @@ jobs:
               unzip -l "$apk" "lib/$abi/libhevsockstun.so" | grep -q "libhevsockstun.so"
               unzip -l "$apk" "lib/$abi/libgojni.so" | grep -q "libgojni.so"
             done
+            unzip -l "$apk" "assets/geoip-only-cn-private.dat" | grep -q "geoip-only-cn-private.dat"
+            unzip -l "$apk" "assets/geoip.dat" | grep -q "geoip.dat"
+            unzip -l "$apk" "assets/geosite.dat" | grep -q "geosite.dat"
             sha256sum "$apk" >> "$APK_OUT_DIR/SHA256SUMS.txt"
           done
           cat "$APK_OUT_DIR/SHA256SUMS.txt"

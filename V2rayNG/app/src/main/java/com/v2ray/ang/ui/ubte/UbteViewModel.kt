@@ -208,6 +208,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun bootstrap() {
         viewModelScope.launch {
+            withContext(Dispatchers.IO) { UbteNodeManager.ensureGeoAssets(app) }
             val loaded = withContext(Dispatchers.IO) { UbteSessionStore.loadSession() }
             if (loaded == null) {
                 _uiState.update { it.copy(isBootstrapping = false, session = null) }
@@ -450,8 +451,11 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
     private fun startVpnInternal() {
         UbteSessionStore.setDisconnectBanner(null, null)
         _uiState.update { it.copy(vpnState = UbteVpnState.CONNECTING, disconnectBanner = null) }
-        UbteNodeManager.ensureVpnDefaults(app)
-        LauncherManager.startService(app, UbteConfig.DEDICATED_PROFILE_ID)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { UbteNodeManager.ensureGeoAssets(app) }
+            UbteNodeManager.ensureVpnDefaults(app)
+            LauncherManager.startService(app, UbteConfig.DEDICATED_PROFILE_ID)
+        }
     }
 
     fun requestStopVpn(reason: String = "user_stop") {
