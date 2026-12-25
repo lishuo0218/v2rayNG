@@ -9,6 +9,8 @@ import android.net.Network
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.StrictMode
 import com.v2ray.ang.AppConfig
@@ -21,6 +23,7 @@ import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.ubte.UbteDaemonTelemetry
 import com.v2ray.ang.root.RootLanSharing
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -32,6 +35,7 @@ class CoreVpnService : VpnService(), ServiceControl {
     private lateinit var mInterface: ParcelFileDescriptor
     private var isRunning = false
     private var tun2SocksService: Tun2SocksControl? = null
+    private var ubteTelemetry: UbteDaemonTelemetry? = null
     private val isStartingLock = AtomicBoolean(false)
 
     override fun onCreate() {
@@ -71,6 +75,8 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
 
         unlockStart()
+        ubteTelemetry?.stop(reason = "user_stop", waitForEndReport = false)
+        ubteTelemetry = null
         NotificationManager.cancelNotification()
     }
 
@@ -114,6 +120,19 @@ class CoreVpnService : VpnService(), ServiceControl {
 
         // Start LAN sharing if enabled in settings
         RootLanSharing.startClientSharing(this)
+
+        // Start UBTE telemetry (SSE + heartbeat + session/start) only when an UBTE session exists.
+        if (ubteTelemetry == null) {
+            ubteTelemetry = UbteDaemonTelemetry(this) { reason ->
+                ubteTelemetry?.requestStopWithReason(reason)
+                Handler(Looper.getMainLooper()).post {
+                    if (isRunning) {
+                        stopAllService(true)
+                    }
+                }
+            }
+        }
+        ubteTelemetry?.start()
     }
 
     override fun stopService() {
@@ -324,6 +343,10 @@ class CoreVpnService : VpnService(), ServiceControl {
 //        saveVpnNetworkInfo(configName, info)
         unlockStart()
         isRunning = false
+
+        val telemetry = ubteTelemetry
+        ubteTelemetry = null
+        telemetry?.stop(reason = "user_stop", waitForEndReport = false)
 
         tun2SocksService?.stopTun2Socks()
         tun2SocksService = null
