@@ -77,7 +77,7 @@ class UbteEventStreamClient(
                         throw IllegalStateException("SSE HTTP ${resp.code}")
                     }
                     attempt = 0
-                    val body = resp.body ?: throw IllegalStateException("SSE body empty")
+                    val body = resp.body
                     val parser = UbteLogic.SseFrameParser()
                     BufferedReader(InputStreamReader(body.byteStream(), StandardCharsets.UTF_8)).use { reader ->
                         while (currentCoroutineContext().isActive) {

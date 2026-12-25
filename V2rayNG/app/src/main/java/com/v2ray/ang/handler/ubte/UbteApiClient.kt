@@ -113,7 +113,7 @@ object UbteApiClient {
         clazz: Class<T>,
     ): UbteApiResult<T> = try {
         client.newCall(request).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
+            val raw = resp.body.string()
             if (resp.isSuccessful) {
                 val parsed = JsonUtil.fromJsonSafe(raw, clazz)
                 if (parsed != null) {
@@ -300,7 +300,7 @@ object UbteApiClient {
             val req = Request.Builder().url(url).get().build()
             downloadClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("下载失败 (HTTP ${resp.code})")
-                val body = resp.body ?: error("响应体为空")
+                val body = resp.body
                 val total = body.contentLength()
                 val digest = MessageDigest.getInstance("SHA-256")
                 var received = 0L

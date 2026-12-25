@@ -18,6 +18,7 @@ object UbteNodeManager {
         MmkvManager.encodeSettings(AppConfig.PREF_MODE, AppConfig.VPN)
         MmkvManager.encodeSettings(AppConfig.PREF_ROOT_MODE_ENABLE, false)
         MmkvManager.encodeSettings(AppConfig.PREF_PER_APP_PROXY, false)
+        MmkvManager.encodeSettings(AppConfig.PREF_SPEED_ENABLED, true)
         if (MmkvManager.decodeRoutingRulesets().isNullOrEmpty()) {
             applyRoutingMode(context, UbteSessionStore.getRoutingMode())
         }

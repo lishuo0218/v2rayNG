@@ -12,6 +12,7 @@ import com.v2ray.ang.dto.ubte.UbteNotice
 import com.v2ray.ang.dto.ubte.UbteSessionEndRequest
 import com.v2ray.ang.dto.ubte.UbteSessionHeartbeatRequest
 import com.v2ray.ang.dto.ubte.UbteSessionStartRequest
+import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
@@ -59,12 +60,20 @@ class UbteDaemonTelemetry(
     @Volatile
     private var endReasonOverride: String? = null
 
+    @Volatile
+    private var sessionTxBytes: Long = 0L
+
+    @Volatile
+    private var sessionRxBytes: Long = 0L
+
     fun start() {
         val session = UbteSessionStore.loadSession() ?: return
         stop(reason = "user_stop", waitForEndReport = false)
         stopped.set(false)
         endReported.set(false)
         endReasonOverride = null
+        sessionTxBytes = 0L
+        sessionRxBytes = 0L
 
         val newScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = newScope
@@ -77,6 +86,19 @@ class UbteDaemonTelemetry(
         UbteSessionStore.setActiveSession(sid, startedAt)
         sendUiBroadcast(UbteConfig.EVENT_SESSION_STATE) {
             putExtra(UbteConfig.EXTRA_SESSION_STARTED_AT, startedAt)
+        }
+        NotificationManager.trafficListener = { upBps, downBps, upDelta, downDelta ->
+            if (!stopped.get()) {
+                sessionTxBytes += upDelta
+                sessionRxBytes += downDelta
+                UbteSessionStore.setSessionTraffic(sessionTxBytes, sessionRxBytes)
+                sendUiBroadcast(UbteConfig.EVENT_TRAFFIC) {
+                    putExtra(UbteConfig.EXTRA_UP_BPS, upBps)
+                    putExtra(UbteConfig.EXTRA_DOWN_BPS, downBps)
+                    putExtra(UbteConfig.EXTRA_SESSION_TX_BYTES, sessionTxBytes)
+                    putExtra(UbteConfig.EXTRA_SESSION_RX_BYTES, sessionRxBytes)
+                }
+            }
         }
 
         val sse = UbteEventStreamClient(newScope, object : UbteEventListener {
@@ -175,6 +197,9 @@ class UbteDaemonTelemetry(
 
         activeSessionId = null
         activeToken = null
+        sessionTxBytes = 0L
+        sessionRxBytes = 0L
+        NotificationManager.trafficListener = null
         UbteSessionStore.setActiveSession(null, 0L)
         sendUiBroadcast(UbteConfig.EVENT_SESSION_STATE) {
             putExtra(UbteConfig.EXTRA_SESSION_STARTED_AT, 0L)

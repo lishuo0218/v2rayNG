@@ -34,6 +34,12 @@ object UbteConfig {
     const val EVENT_ACCESS_UPDATED = "access_updated"
     const val EVENT_AUTH_EXPIRED = "auth_expired"
     const val EVENT_SESSION_STATE = "session_state"
+    const val EVENT_TRAFFIC = "traffic"
+
+    const val EXTRA_UP_BPS = "ubte_up_bps"
+    const val EXTRA_DOWN_BPS = "ubte_down_bps"
+    const val EXTRA_SESSION_TX_BYTES = "ubte_session_tx_bytes"
+    const val EXTRA_SESSION_RX_BYTES = "ubte_session_rx_bytes"
 }
 
 data class UbteUserInfo(
@@ -242,6 +248,17 @@ enum class UbteRoutingMode(val key: String, val label: String) {
     companion object {
         fun fromKey(raw: String?): UbteRoutingMode =
             entries.firstOrNull { it.key == raw } ?: BYPASS_CN
+    }
+}
+
+enum class UbteThemeMode(val key: String, val label: String) {
+    SYSTEM("system", "跟随系统"),
+    LIGHT("light", "浅色"),
+    DARK("dark", "深色");
+
+    companion object {
+        fun fromKey(raw: String?): UbteThemeMode =
+            entries.firstOrNull { it.key == raw } ?: SYSTEM
     }
 }
 

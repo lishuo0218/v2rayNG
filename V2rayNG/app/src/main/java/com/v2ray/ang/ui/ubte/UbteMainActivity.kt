@@ -46,8 +46,8 @@ class UbteMainActivity : AppCompatActivity() {
         requestNotificationPermissionIfNeeded()
 
         setContent {
-            UbteTheme {
-                val state by viewModel.uiState.collectAsState()
+            val state by viewModel.uiState.collectAsState()
+            UbteTheme(themeMode = state.themeMode) {
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 LaunchedEffect(Unit) {
@@ -71,14 +71,13 @@ class UbteMainActivity : AppCompatActivity() {
                         }
                     },
                     onSelectRoutingMode = viewModel::setRoutingMode,
+                    onSelectThemeMode = viewModel::setThemeMode,
                     onRefresh = viewModel::refreshStatusAndConfig,
                     onOpenAccessDialog = viewModel::openAccessDialog,
                     onCloseAccessDialog = viewModel::closeAccessDialog,
                     onSubmitAccess = viewModel::submitAccessApplication,
                     onDismissNotice = viewModel::dismissNotice,
                     onDismissDisconnectBanner = viewModel::dismissDisconnectBanner,
-                    onOpenAccountSheet = { viewModel.setAccountSheetVisible(true) },
-                    onCloseAccountSheet = { viewModel.setAccountSheetVisible(false) },
                     onCheckUpdate = { viewModel.checkForUpdate(manual = true) },
                     onOpenUpdateDialog = viewModel::openUpdateDialog,
                     onCloseUpdateDialog = viewModel::closeUpdateDialog,

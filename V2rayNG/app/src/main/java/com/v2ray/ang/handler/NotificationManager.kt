@@ -18,6 +18,7 @@ import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.toSpeedString
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.mobile.main.MainActivity
+import com.v2ray.ang.ui.ubte.UbteMainActivity
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,10 @@ object NotificationManager {
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
+
+    /** Optional hook invoked after each traffic stats query in :daemon (avoids double-resetting counters). */
+    @Volatile
+    var trafficListener: ((upBps: Long, downBps: Long, upDelta: Long, downDelta: Long) -> Unit)? = null
 
     /**
      * Starts the speed notification.
@@ -69,7 +74,7 @@ object NotificationManager {
 
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
-        val startMainIntent = Intent(service, MainActivity::class.java)
+        val startMainIntent = Intent(service, UbteMainActivity::class.java)
         val contentPendingIntent = PendingIntent.getActivity(service, NOTIFICATION_PENDING_INTENT_CONTENT, startMainIntent, flags)
 
         val stopV2RayIntent = Intent(AppConfig.BROADCAST_ACTION_SERVICE)
@@ -267,6 +272,12 @@ object NotificationManager {
         val directTotal = directUplink + directDownlink
         val zeroSpeed = proxyTotal + directTotal == 0L
         if (!zeroSpeed || !lastZeroSpeed) {
+            val totalUpDelta = proxyUplink + directUplink
+            val totalDownDelta = proxyDownlink + directDownlink
+            val upBps = (totalUpDelta / sinceLastQueryInSeconds).toLong()
+            val downBps = (totalDownDelta / sinceLastQueryInSeconds).toLong()
+            trafficListener?.invoke(upBps, downBps, totalUpDelta, totalDownDelta)
+
             val text = StringBuilder()
             appendSpeedString(
                 text, AppConfig.TAG_PROXY,

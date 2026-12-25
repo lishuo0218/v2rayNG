@@ -23,6 +23,7 @@ import com.v2ray.ang.dto.ubte.UbteNotice
 import com.v2ray.ang.dto.ubte.UbtePersistedSession
 import com.v2ray.ang.dto.ubte.UbteRoutingMode
 import com.v2ray.ang.dto.ubte.UbteSessionEndRequest
+import com.v2ray.ang.dto.ubte.UbteThemeMode
 import com.v2ray.ang.dto.ubte.UbteUpdateCheckResult
 import com.v2ray.ang.dto.ubte.UbteUpdateStatus
 import com.v2ray.ang.handler.ubte.UbteApiClient
@@ -60,6 +61,7 @@ enum class UbteVpnState {
 
 data class UbteUiState(
     val isBootstrapping: Boolean = true,
+    val themeMode: UbteThemeMode = UbteThemeMode.SYSTEM,
     val session: UbtePersistedSession? = null,
     val access: UbteAccess? = null,
     val accessPresentation: UbteAccessPresentation = UbteLogic.presentAccess(null, System.currentTimeMillis() / 1000L),
@@ -73,6 +75,10 @@ data class UbteUiState(
     val vpnState: UbteVpnState = UbteVpnState.DISCONNECTED,
     val sessionStartedAtSec: Long = 0L,
     val elapsedSec: Long = 0L,
+    val upSpeedBps: Long = 0L,
+    val downSpeedBps: Long = 0L,
+    val sessionTxBytes: Long = 0L,
+    val sessionRxBytes: Long = 0L,
     val deviceId: String = "",
     val deviceName: String = "",
     val authBusy: Boolean = false,
@@ -82,7 +88,6 @@ data class UbteUiState(
     val isSubmittingAccess: Boolean = false,
     val accessSubmitSuccess: Boolean = false,
     val accessSubmitError: String? = null,
-    val showAccountSheet: Boolean = false,
     val updateCheck: UbteUpdateCheckResult? = null,
     val showUpdateDialog: Boolean = false,
     val isCheckingUpdate: Boolean = false,
@@ -108,6 +113,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application
     private val _uiState = MutableStateFlow(
         UbteUiState(
+            themeMode = UbteSessionStore.getThemeMode(),
             routingMode = UbteSessionStore.getRoutingMode(),
             deviceId = UbteSessionStore.getOrCreateDeviceId(),
             deviceName = UbteApiClient.deviceName(),
@@ -127,6 +133,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
     private var authCallbackInFlight: Boolean = false
     private var timerJob: Job? = null
     private var receiverRegistered = false
+
     private val uiSseClient = UbteEventStreamClient(viewModelScope, object : UbteEventListener {
         override fun onConnected(event: UbteConnectedEvent) {
             UbteSessionStore.updateKnownEpochs(event.userEpoch, event.deviceEpoch)
@@ -215,11 +222,14 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
                 reconcileUiSse()
                 return@launch
             }
+            val (tx, rx) = UbteSessionStore.getSessionTraffic()
             _uiState.update {
                 it.copy(
                     isBootstrapping = false,
                     session = loaded,
                     sessionStartedAtSec = UbteSessionStore.getActiveSessionStartedAt(),
+                    sessionTxBytes = tx,
+                    sessionRxBytes = rx,
                 )
             }
             MessageHelper.sendMsg2Service(app, AppConfig.MSG_REGISTER_CLIENT, "")
@@ -236,6 +246,8 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
                 waitingForAuthCallback = false
                 _uiState.update { it.copy(authBusy = false) }
             }
+            val (tx, rx) = UbteSessionStore.getSessionTraffic()
+            _uiState.update { it.copy(sessionTxBytes = tx, sessionRxBytes = rx) }
             MessageHelper.sendMsg2Service(app, AppConfig.MSG_REGISTER_CLIENT, "")
             if (_uiState.value.isLoggedIn && !_uiState.value.isBootstrapping) {
                 refreshStatusAndConfig()
@@ -260,6 +272,11 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             uiSseClient.stop()
         }
+    }
+
+    fun setThemeMode(mode: UbteThemeMode) {
+        UbteSessionStore.setThemeMode(mode)
+        _uiState.update { it.copy(themeMode = mode) }
     }
 
     fun onLoginResult(result: Result<Unit>) {
@@ -375,10 +392,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
                             _uiState.update { it.copy(forceUpdateMessage = statusRes.message, showUpdateDialog = true) }
                             checkForUpdate(manual = false, serverForce = true)
                         }
-                        else -> {
-                            // Keep active connection untouched on transient network failures.
-                            emitMessage(statusRes.message)
-                        }
+                        else -> emitMessage(statusRes.message)
                     }
                 }
             }
@@ -450,7 +464,14 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startVpnInternal() {
         UbteSessionStore.setDisconnectBanner(null, null)
-        _uiState.update { it.copy(vpnState = UbteVpnState.CONNECTING, disconnectBanner = null) }
+        _uiState.update {
+            it.copy(
+                vpnState = UbteVpnState.CONNECTING,
+                disconnectBanner = null,
+                upSpeedBps = 0L,
+                downSpeedBps = 0L,
+            )
+        }
         viewModelScope.launch {
             withContext(Dispatchers.IO) { UbteNodeManager.ensureGeoAssets(app) }
             UbteNodeManager.ensureVpnDefaults(app)
@@ -462,7 +483,15 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
         val token = _uiState.value.session?.sessionToken
         val deviceId = _uiState.value.deviceId
         val sid = UbteSessionStore.getActiveSessionId()
-        _uiState.update { it.copy(vpnState = UbteVpnState.DISCONNECTED) }
+        _uiState.update {
+            it.copy(
+                vpnState = UbteVpnState.DISCONNECTED,
+                upSpeedBps = 0L,
+                downSpeedBps = 0L,
+                sessionTxBytes = 0L,
+                sessionRxBytes = 0L,
+            )
+        }
         stopElapsedTimer()
         if (!token.isNullOrBlank() && !sid.isNullOrBlank()) {
             viewModelScope.launch(Dispatchers.IO) {
@@ -480,7 +509,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
         if (mode == _uiState.value.routingMode) return
         val ok = UbteNodeManager.applyRoutingMode(app, mode)
         if (!ok) {
-            emitMessage("切换路由模式失败")
+            emitMessage("切换分流模式失败")
             return
         }
         _uiState.update { it.copy(routingMode = mode) }
@@ -550,10 +579,6 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissDisconnectBanner() {
         UbteSessionStore.setDisconnectBanner(null, null)
         _uiState.update { it.copy(disconnectBanner = null) }
-    }
-
-    fun setAccountSheetVisible(visible: Boolean) {
-        _uiState.update { it.copy(showAccountSheet = visible) }
     }
 
     fun checkForUpdate(manual: Boolean = false, serverForce: Boolean = false) {
@@ -659,6 +684,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 UbteUiState(
                     isBootstrapping = false,
+                    themeMode = UbteSessionStore.getThemeMode(),
                     routingMode = UbteSessionStore.getRoutingMode(),
                     deviceId = UbteSessionStore.getOrCreateDeviceId(),
                     deviceName = UbteApiClient.deviceName(),
@@ -679,6 +705,7 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             UbteUiState(
                 isBootstrapping = false,
+                themeMode = UbteSessionStore.getThemeMode(),
                 routingMode = UbteSessionStore.getRoutingMode(),
                 deviceId = UbteSessionStore.getOrCreateDeviceId(),
                 deviceName = UbteApiClient.deviceName(),
@@ -693,18 +720,46 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
                 val started = UbteSessionStore.getActiveSessionStartedAt().let {
                     if (it > 0L) it else System.currentTimeMillis() / 1000L
                 }
-                _uiState.update { it.copy(vpnState = UbteVpnState.CONNECTED, sessionStartedAtSec = started) }
+                val (tx, rx) = UbteSessionStore.getSessionTraffic()
+                _uiState.update {
+                    it.copy(
+                        vpnState = UbteVpnState.CONNECTED,
+                        sessionStartedAtSec = started,
+                        sessionTxBytes = tx,
+                        sessionRxBytes = rx,
+                    )
+                }
                 startElapsedTimer()
                 reconcileUiSse()
             }
             AppConfig.MSG_STATE_NOT_RUNNING, AppConfig.MSG_STATE_STOP_SUCCESS -> {
-                _uiState.update { it.copy(vpnState = UbteVpnState.DISCONNECTED, sessionStartedAtSec = 0L, elapsedSec = 0L) }
+                _uiState.update {
+                    it.copy(
+                        vpnState = UbteVpnState.DISCONNECTED,
+                        sessionStartedAtSec = 0L,
+                        elapsedSec = 0L,
+                        upSpeedBps = 0L,
+                        downSpeedBps = 0L,
+                        sessionTxBytes = 0L,
+                        sessionRxBytes = 0L,
+                    )
+                }
                 stopElapsedTimer()
                 reconcileUiSse()
             }
             AppConfig.MSG_STATE_START_FAILURE -> {
                 val msg = intent.getStringExtra("content").orEmpty().ifBlank { "启动 VPN 失败" }
-                _uiState.update { it.copy(vpnState = UbteVpnState.DISCONNECTED, sessionStartedAtSec = 0L, elapsedSec = 0L) }
+                _uiState.update {
+                    it.copy(
+                        vpnState = UbteVpnState.DISCONNECTED,
+                        sessionStartedAtSec = 0L,
+                        elapsedSec = 0L,
+                        upSpeedBps = 0L,
+                        downSpeedBps = 0L,
+                        sessionTxBytes = 0L,
+                        sessionRxBytes = 0L,
+                    )
+                }
                 stopElapsedTimer()
                 emitMessage(msg)
                 reconcileUiSse()
@@ -723,11 +778,33 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
                         disconnectBanner = title to message,
                         sessionStartedAtSec = 0L,
                         elapsedSec = 0L,
+                        upSpeedBps = 0L,
+                        downSpeedBps = 0L,
+                        sessionTxBytes = 0L,
+                        sessionRxBytes = 0L,
                     )
                 }
                 stopElapsedTimer()
                 emitMessage(message)
                 reconcileUiSse()
+            }
+            UbteConfig.EVENT_TRAFFIC -> {
+                val upBps = intent.getLongExtra(UbteConfig.EXTRA_UP_BPS, 0L)
+                val downBps = intent.getLongExtra(UbteConfig.EXTRA_DOWN_BPS, 0L)
+                val txBytes = intent.getLongExtra(UbteConfig.EXTRA_SESSION_TX_BYTES, 0L)
+                val rxBytes = intent.getLongExtra(UbteConfig.EXTRA_SESSION_RX_BYTES, 0L)
+                _uiState.update {
+                    if (it.vpnState == UbteVpnState.CONNECTED) {
+                        it.copy(
+                            upSpeedBps = upBps,
+                            downSpeedBps = downBps,
+                            sessionTxBytes = txBytes,
+                            sessionRxBytes = rxBytes,
+                        )
+                    } else {
+                        it
+                    }
+                }
             }
             UbteConfig.EVENT_NOTICE -> {
                 val raw = intent.getStringExtra(UbteConfig.EXTRA_EVENT_JSON).orEmpty()
@@ -776,7 +853,11 @@ class UbteViewModel(application: Application) : AndroidViewModel(application) {
         uiSseClient.stop()
         stopElapsedTimer()
         if (receiverRegistered) {
-            runCatching { app.unregisterReceiver(daemonReceiver) }
+            try {
+                app.unregisterReceiver(daemonReceiver)
+            } catch (_: Exception) {
+                // Ignore if already unregistered.
+            }
             receiverRegistered = false
         }
     }

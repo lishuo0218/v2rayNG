@@ -8,6 +8,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.ubte.UbtePendingAuth
 import com.v2ray.ang.dto.ubte.UbtePersistedSession
 import com.v2ray.ang.dto.ubte.UbteRoutingMode
+import com.v2ray.ang.dto.ubte.UbteThemeMode
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import java.nio.charset.StandardCharsets
@@ -34,11 +35,14 @@ object UbteSessionStore {
     private const val KEY_PENDING_AUTH_ENC = "pending_auth_enc"
     private const val KEY_DEVICE_ID = "device_id"
     private const val KEY_ROUTING_MODE = "routing_mode"
+    private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_SKIPPED_UPDATE = "skipped_update_version"
     private const val KEY_LAST_USER_EPOCH = "last_user_epoch"
     private const val KEY_LAST_DEVICE_EPOCH = "last_device_epoch"
     private const val KEY_ACTIVE_SESSION_ID = "active_session_id"
     private const val KEY_ACTIVE_SESSION_STARTED_AT = "active_session_started_at"
+    private const val KEY_SESSION_TX_BYTES = "session_tx_bytes"
+    private const val KEY_SESSION_RX_BYTES = "session_rx_bytes"
     private const val KEY_DISCONNECT_MESSAGE = "disconnect_message"
     private const val KEY_DISCONNECT_TITLE = "disconnect_title"
     private const val KEY_LAST_NOTICE_JSON = "last_notice_json"
@@ -111,6 +115,13 @@ object UbteSessionStore {
         storage.encode(KEY_ROUTING_MODE, mode.key)
     }
 
+    fun getThemeMode(): UbteThemeMode =
+        UbteThemeMode.fromKey(storage.decodeString(KEY_THEME_MODE))
+
+    fun setThemeMode(mode: UbteThemeMode) {
+        storage.encode(KEY_THEME_MODE, mode.key)
+    }
+
     fun getSkippedUpdateVersion(): String? =
         storage.decodeString(KEY_SKIPPED_UPDATE)?.takeIf { it.isNotBlank() }
 
@@ -134,11 +145,23 @@ object UbteSessionStore {
         if (sessionId.isNullOrBlank()) {
             storage.removeValueForKey(KEY_ACTIVE_SESSION_ID)
             storage.removeValueForKey(KEY_ACTIVE_SESSION_STARTED_AT)
+            storage.removeValueForKey(KEY_SESSION_TX_BYTES)
+            storage.removeValueForKey(KEY_SESSION_RX_BYTES)
         } else {
             storage.encode(KEY_ACTIVE_SESSION_ID, sessionId)
             storage.encode(KEY_ACTIVE_SESSION_STARTED_AT, startedAtSec)
+            storage.encode(KEY_SESSION_TX_BYTES, 0L)
+            storage.encode(KEY_SESSION_RX_BYTES, 0L)
         }
     }
+
+    fun setSessionTraffic(txBytes: Long, rxBytes: Long) {
+        storage.encode(KEY_SESSION_TX_BYTES, txBytes.coerceAtLeast(0L))
+        storage.encode(KEY_SESSION_RX_BYTES, rxBytes.coerceAtLeast(0L))
+    }
+
+    fun getSessionTraffic(): Pair<Long, Long> =
+        storage.decodeLong(KEY_SESSION_TX_BYTES, 0L) to storage.decodeLong(KEY_SESSION_RX_BYTES, 0L)
 
     fun getActiveSessionId(): String? = storage.decodeString(KEY_ACTIVE_SESSION_ID)?.takeIf { it.isNotBlank() }
     fun getActiveSessionStartedAt(): Long = storage.decodeLong(KEY_ACTIVE_SESSION_STARTED_AT, 0L)
